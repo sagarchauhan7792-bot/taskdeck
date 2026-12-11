@@ -2,7 +2,7 @@
   "d1": "DB",
   "cloudflare": {
     "d1_name": "taskdeck-db",
-    "d1_id": "",
-    "kv_id": ""
+    "d1_id": "3e900d4e-f32e-4115-b5a9-32e43b33b5a7",
+    "kv_id": "52069076cded4163bd74846e1f00d180"
   }
 }
