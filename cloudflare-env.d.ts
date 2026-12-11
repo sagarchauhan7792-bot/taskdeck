@@ -1,10 +1,12 @@
 declare namespace Cloudflare {
   interface Env {
     DB?: D1Database;
-    BUCKET?: R2Bucket;
+    /** Workers AI: free task reading and voice note transcription (deployed app only). */
+    AI?: Ai;
+    /** Voice note storage (Workers KV, free). */
+    AUDIO?: KVNamespace;
     // Secrets. Each feature turns itself off when its secret is missing.
     TELEGRAM_BOT_TOKEN?: string;
-    ANTHROPIC_API_KEY?: string;
     SARVAM_API_KEY?: string;
     WHATSAPP_TOKEN?: string;
     WHATSAPP_PHONE_NUMBER_ID?: string;

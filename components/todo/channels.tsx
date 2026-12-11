@@ -289,11 +289,11 @@ export function ChannelsSection() {
           <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-foreground">
             <li className="inline-flex items-center gap-1.5">
               <span className={cn("size-1.5 rounded-full", status.ai ? "bg-done" : "bg-muted-foreground")} />
-              AI task reading {status.ai ? "on" : "off (simple rules until a Claude key is added)"}
+              AI task reading {status.ai ? "on (free, Cloudflare Workers AI)" : "off here; turns on once deployed (simple rules until then)"}
             </li>
             <li className="inline-flex items-center gap-1.5">
               <span className={cn("size-1.5 rounded-full", status.transcription ? "bg-done" : "bg-muted-foreground")} />
-              Voice notes to text {status.transcription ? "on" : "off (add a Sarvam key)"}
+              Voice notes to text {status.transcription ? "on" : "off here; turns on once deployed"}
             </li>
           </ul>
         </>

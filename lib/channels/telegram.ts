@@ -1,6 +1,7 @@
 // Telegram bot: forward a message or voice note to the bot (or use /todo in a
 // group) and it becomes a task. Only the linked owner can use it.
 import { env } from "cloudflare:workers";
+import { saveAudio } from "./audio";
 import { capture } from "./capture";
 import { ACTION_LABEL, captureReply, helpText, randomCode, runAction, runCommand, sha256Hex } from "./commands";
 import { firstDelivery, getSetting, setSetting } from "./settings";
@@ -95,9 +96,9 @@ async function readVoice(voice: Voice) {
   const extension = file.file_path.split(".").pop()?.replace(/[^a-z0-9]/gi, "") || "ogg";
   const safeId = voice.file_unique_id.replace(/[^\w-]/g, "");
   const audioKey = `audio/telegram/${safeId}.${extension}`;
-  if (env.BUCKET) await env.BUCKET.put(audioKey, audio, { httpMetadata: { contentType: mime } });
+  const stored = await saveAudio(audioKey, audio, mime);
   const transcript = await transcribe(audio, `voice.${extension}`, mime);
-  return { audioKey: env.BUCKET ? audioKey : null, transcript };
+  return { audioKey: stored, transcript };
 }
 
 async function captureMessage(chatId: number, source: Message, reply: Message, ownerId: number) {

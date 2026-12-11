@@ -1,6 +1,7 @@
 // WhatsApp (official Cloud API): send or forward a message or voice note to
 // your own bot number and it becomes a task. Only the linked owner can use it.
 import { env } from "cloudflare:workers";
+import { saveAudio } from "./audio";
 import { capture } from "./capture";
 import {
   ACTION_LABEL,
@@ -122,9 +123,9 @@ async function readAudio(media: Media) {
   const mime = (media.mime_type ?? info.mime_type ?? "audio/ogg").split(";")[0].trim();
   const extension = mime.includes("mpeg") ? "mp3" : mime.includes("mp4") || mime.includes("aac") ? "m4a" : "ogg";
   const audioKey = `audio/whatsapp/${media.id.replace(/[^\w-]/g, "")}.${extension}`;
-  if (env.BUCKET) await env.BUCKET.put(audioKey, audio, { httpMetadata: { contentType: mime } });
+  const stored = await saveAudio(audioKey, audio, mime);
   const transcript = await transcribe(audio, `voice.${extension}`, mime);
-  return { audioKey: env.BUCKET ? audioKey : null, transcript };
+  return { audioKey: stored, transcript };
 }
 
 // ── Message handling ─────────────────────────────────────────────────────────

@@ -1,12 +1,12 @@
-// Turns a chat message into task fields. Uses Claude when ANTHROPIC_API_KEY is
-// set, otherwise a simple rule-based reader, so capture works either way.
-import Anthropic from "@anthropic-ai/sdk";
-import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+// Turns a chat message into task fields. Uses a free open model on Cloudflare
+// Workers AI when the AI binding is available (the deployed app), otherwise a
+// simple rule-based reader, so capture works either way.
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { PRIORITIES, type Priority, fromDateString, parseQuickAdd } from "@/lib/todo";
 
-export const EXTRACT_MODEL = "claude-opus-5-5";
+/** Free on the Workers Free plan (10,000 neurons a day, roughly 300 messages). Supports JSON mode. */
+export const EXTRACT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 export type MessageContext = {
   text: string;
@@ -37,8 +37,22 @@ const TaskFields = z.object({
   project: z.string().nullable(),
   due_date: z.string().nullable(),
   priority: z.enum(PRIORITIES),
-  confidence: z.number(),
+  confidence: z.coerce.number(),
 });
+
+const RESPONSE_SCHEMA = {
+  type: "object",
+  properties: {
+    is_task: { type: "boolean" },
+    title: { type: "string" },
+    assignee: { type: ["string", "null"] },
+    project: { type: ["string", "null"] },
+    due_date: { type: ["string", "null"], description: "YYYY-MM-DD" },
+    priority: { type: "string", enum: [...PRIORITIES] },
+    confidence: { type: "number" },
+  },
+  required: ["is_task", "title", "assignee", "project", "due_date", "priority", "confidence"],
+};
 
 const SYSTEM = `You read chat messages for a busy manager in India and turn the ones that hand out work into to-do items. Messages are in Hindi, English or Hinglish (Hindi in Latin script), sometimes transcribed from voice notes, so expect informal spelling.
 
@@ -97,11 +111,11 @@ export function extractWithRules(context: MessageContext): Extracted {
 }
 
 export function aiEnabled(): boolean {
-  return Boolean(env.ANTHROPIC_API_KEY);
+  return Boolean(env.AI);
 }
 
 export async function extractTask(context: MessageContext): Promise<Extracted> {
-  if (!env.ANTHROPIC_API_KEY || !context.text.trim()) return extractWithRules(context);
+  if (!env.AI || !context.text.trim()) return extractWithRules(context);
 
   const weekday = new Intl.DateTimeFormat("en-IN", { weekday: "long", timeZone: "UTC" }).format(
     fromDateString(context.today),
@@ -117,25 +131,23 @@ export async function extractTask(context: MessageContext): Promise<Extracted> {
     .join("\n");
 
   try {
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 25_000 });
-    const response = await client.beta.messages.parse({
-      model: EXTRACT_MODEL,
-      max_tokens: 4000,
-      // A short extraction: low effort keeps it fast.
-      output_config: { effort: "low", format: betaZodOutputFormat(TaskFields) },
-      // If the request is declined, the API retries it on a fallback model.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      system: SYSTEM,
+    const result = (await env.AI.run(EXTRACT_MODEL as Parameters<Ai["run"]>[0], {
       messages: [
+        { role: "system", content: SYSTEM },
         {
           role: "user",
-          content: `${details}\n\n<message>\n${context.text.slice(0, 4000)}\n</message>`,
+          content: `${details}\n\n<message>\n${context.text.slice(0, 4000)}\n</message>\n\nAnswer with the JSON object only.`,
         },
       ],
-    });
-    const fields = response.stop_reason === "refusal" ? null : response.parsed_output;
-    if (!fields) return extractWithRules(context);
+      response_format: { type: "json_schema", json_schema: RESPONSE_SCHEMA },
+      max_tokens: 400,
+      temperature: 0.1,
+    } as never)) as { response?: unknown };
+    // JSON mode returns an object; some models return the JSON as text instead.
+    const raw = typeof result.response === "string" ? JSON.parse(result.response) : result.response;
+    const parsed = TaskFields.safeParse(raw);
+    if (!parsed.success) return extractWithRules(context);
+    const fields = parsed.data;
     const confidence = Math.min(1, Math.max(0, fields.confidence));
     return {
       isTask: fields.is_task,
@@ -148,7 +160,7 @@ export async function extractTask(context: MessageContext): Promise<Extracted> {
       method: "ai",
     };
   } catch (error) {
-    // Network trouble, a bad key or rate limits: still capture the message.
+    // The free daily allowance ran out, the model broke JSON mode, or the network failed: still capture the message.
     console.error("Task extraction failed; using rules.", error instanceof Error ? error.message : error);
     return extractWithRules(context);
   }

@@ -9,11 +9,12 @@ import { connectorPreview } from "./scripts/vite/connector-preview-plugin.mjs";
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
 
-const { d1, r2, cloudflare } = hostingConfig;
+const { d1, cloudflare } = hostingConfig;
 // Real Cloudflare names and IDs for deploying. Local preview works with the placeholder ID.
 const d1Name = cloudflare?.d1_name || "site-creator-d1";
 const d1Id = process.env.TASKDECK_D1_ID || cloudflare?.d1_id || SITE_CREATOR_PLACEHOLDER_DATABASE_ID;
-const r2Name = cloudflare?.r2_name || "site-creator-r2";
+// Voice notes live in Workers KV (free, no payment method needed).
+const kvId = process.env.TASKDECK_KV_ID || cloudflare?.kv_id || "00000000000000000000000000000000";
 
 // macOS Seatbelt blocks FSEvents, so Codex previews need polling for HMR.
 const isCodexSeatbeltSandbox = process.env.CODEX_SANDBOX === "seatbelt";
@@ -31,15 +32,11 @@ const localBindingConfig = {
         },
       ]
     : [],
-  r2_buckets: r2
-    ? [
-        {
-          binding: r2,
-          bucket_name: r2Name,
-        },
-      ]
-    : [],
+  kv_namespaces: [{ binding: "AUDIO", id: kvId }],
 };
+// Workers AI has no local simulation and needs a Cloudflare login, so it is only
+// bound in deploy builds. Local preview falls back to rule-based reading.
+const deployBindings = { ai: { binding: "AI" } };
 
 export default defineConfig(async ({ command }) => {
   configureToolEnvironment(process.cwd());
@@ -65,6 +62,7 @@ export default defineConfig(async ({ command }) => {
         inspectorPort: false,
         config: {
           ...localBindingConfig,
+          ...(command === "build" ? deployBindings : {}),
           ...(command === "serve"
             ? {
                 services: [
